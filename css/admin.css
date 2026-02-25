@@ -1,0 +1,70 @@
+.agdev-lp-section {
+    margin: 12px 0;
+    padding: 10px;
+}
+
+.agdev-lp-code {
+    border: 1px solid #ccc;
+    background: #f7f7f7;
+}
+
+.agdev-lp-code-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 8px;
+    background: #eee;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.agdev-lp-code pre {
+    margin: 0;
+    padding: 8px;
+    overflow: auto;
+}
+
+.agdev-lp-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid #88c0eb;
+    background: #fff;
+    cursor: pointer;
+    font-size: 10px;
+    font-family: Verdana, Arial, sans-serif;
+    color: #595441;
+    font-weight: bold;
+    padding: 2px 6px;
+}
+
+.agdev-lp-copy svg {
+    width: 12px;
+    height: 12px;
+    display: block;
+}
+
+.agdev-lp-copy.copied {
+    border-color: #4a8;
+    color: #4a8;
+}
+
+.agdev-lp-toggle {
+    background: none;
+    border: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 600;
+    padding: 0;
+    font-size: inherit;
+    font-family: inherit;
+    color: inherit;
+}
+
+.agdev-lp-toggle-icon {
+    font-size: 10px;
+    line-height: 1;
+}
+
