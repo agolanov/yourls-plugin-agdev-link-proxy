@@ -8,6 +8,7 @@ Requires PHP: 8.0.0
 License: MIT
 Author: Andrey Golanov
 Author URI: mailto:dev.andrey@gmail.com
+Plugin URI: https://github.com/agolanov/yourls-plugin-agdev-link-proxy
 */
 
 if ( ! defined( 'YOURLS_ABSPATH' ) ) die();
@@ -1106,4 +1107,3 @@ function agdev_lp_copy_icon(): string {
         . '<rect x="1" y="5" width="10" height="10" rx="1" ry="1" fill="none" stroke="currentColor" stroke-width="1"/>'
         . '</svg>';
 }
-
