@@ -3,7 +3,7 @@
 /*
 Plugin Name: Link Proxy
 Description: Proxy file URLs from allowed hosts through YOURLS or an external server, while redirecting HTML pages.
-Version: 1.1.0
+Version: 1.2.0
 Requires PHP: 8.0.0
 License: MIT
 Author: Andrey Golanov
@@ -88,7 +88,7 @@ function agdev_lp_plugin_version(): string {
         return $version;
     }
 
-    $version = '1.1.0';
+    $version = '1.2.0';
     if ( function_exists( 'yourls_get_plugin_data' ) ) {
         $plugin_data = yourls_get_plugin_data( __FILE__ );
         if ( ! empty( $plugin_data['Version'] ) ) {
@@ -332,7 +332,7 @@ function agdev_lp_send_no_store_headers(): void {
     header_remove( 'Last-Modified' );
 }
 
-function agdev_lp_send_headers( array $state ): void {
+function agdev_lp_send_headers( array $state, bool $inline = false ): void {
     if ( headers_sent() ) {
         return;
     }
@@ -353,6 +353,11 @@ function agdev_lp_send_headers( array $state ): void {
     ];
 
     foreach ( $allowed as $header_key => $header_name ) {
+        // For inline rendering we override the upstream disposition (often "attachment",
+        // which forces a download) with our own "inline" below.
+        if ( 'content-disposition' === $header_key && $inline ) {
+            continue;
+        }
         if ( ! isset( $state['headers'][ $header_key ] ) ) {
             continue;
         }
@@ -366,10 +371,14 @@ function agdev_lp_send_headers( array $state ): void {
         }
     }
 
+    if ( $inline ) {
+        header( 'Content-Disposition: inline', true );
+    }
+
     agdev_lp_send_no_store_headers();
 }
 
-function agdev_lp_stream( string $url, string $acceleration_mode ): bool {
+function agdev_lp_stream( string $url, string $acceleration_mode, bool $inline = false ): bool {
     if ( 'nginx' === $acceleration_mode ) {
         agdev_lp_try_accel_redirect( $url );
     }
@@ -449,9 +458,9 @@ function agdev_lp_stream( string $url, string $acceleration_mode ): bool {
         return strlen( $header_line );
     } );
 
-    curl_setopt( $ch, CURLOPT_WRITEFUNCTION, function ( \CurlHandle $curl, string $data ) use ( &$state, $is_head ): int {
+    curl_setopt( $ch, CURLOPT_WRITEFUNCTION, function ( \CurlHandle $curl, string $data ) use ( &$state, $is_head, $inline ): int {
         if ( ! $state['headers_sent'] ) {
-            agdev_lp_send_headers( $state );
+            agdev_lp_send_headers( $state, $inline );
             $state['headers_sent'] = true;
         }
         if ( ! $is_head ) {
@@ -465,7 +474,7 @@ function agdev_lp_stream( string $url, string $acceleration_mode ): bool {
     curl_close( $ch );
 
     if ( ! $state['headers_sent'] && null !== $state['status'] ) {
-        agdev_lp_send_headers( $state );
+        agdev_lp_send_headers( $state, $inline );
         $state['headers_sent'] = true;
     }
 
@@ -527,17 +536,25 @@ function agdev_lp_fail_response( string $message, int $status = 502 ): void {
 }
 
 /**
- * Send a HEAD request and return 'html' if Content-Type is text/html, 'file' otherwise.
+ * Send a HEAD request and report what the upstream looks like.
+ *
+ * Returns an array with:
+ *  - 'type'      => 'html' when Content-Type is text/html, 'file' otherwise (also on error).
+ *  - 'final_url' => effective URL after following redirects (the probed URL on error).
+ *  - 'http'      => final HTTP status code (0 on error).
+ *
  * Falls back to 'file' on error or when cURL is unavailable.
  */
-function agdev_lp_probe_content_type( string $url ): string {
+function agdev_lp_probe( string $url ): array {
+    $result = [ 'type' => 'file', 'final_url' => $url, 'http' => 0 ];
+
     if ( ! agdev_lp_curl_available() ) {
-        return 'file';
+        return $result;
     }
 
     $ch = curl_init( $url );
     if ( false === $ch ) {
-        return 'file';
+        return $result;
     }
     curl_setopt( $ch, CURLOPT_NOBODY, true );
     curl_setopt( $ch, CURLOPT_RETURNTRANSFER, true );
@@ -556,14 +573,41 @@ function agdev_lp_probe_content_type( string $url ): string {
 
     curl_exec( $ch );
     $content_type = (string) curl_getinfo( $ch, CURLINFO_CONTENT_TYPE );
+    $final_url    = (string) curl_getinfo( $ch, CURLINFO_EFFECTIVE_URL );
     $http         = (int) curl_getinfo( $ch, CURLINFO_HTTP_CODE );
     curl_close( $ch );
 
+    $result['http']      = $http;
+    $result['final_url'] = '' !== $final_url ? $final_url : $url;
+
     if ( $http < 200 || $http >= 400 ) {
-        return 'file';
+        return $result;
     }
 
-    return str_starts_with( strtolower( trim( $content_type ) ), 'text/html' ) ? 'html' : 'file';
+    $result['type'] = str_starts_with( strtolower( trim( $content_type ) ), 'text/html' ) ? 'html' : 'file';
+    return $result;
+}
+
+/**
+ * Returns true when the URL points to a Microsoft sign-in endpoint. This means the
+ * upstream requires authentication this server does not have, so the file cannot be
+ * fetched anonymously and we should fall back to a normal redirect instead of
+ * streaming the login page back to the visitor.
+ */
+function agdev_lp_is_auth_redirect( string $url ): bool {
+    $host = strtolower( (string) parse_url( $url, PHP_URL_HOST ) );
+    if ( '' === $host ) {
+        return false;
+    }
+
+    $login_hosts = [ 'login.microsoftonline.com', 'login.microsoft.com', 'login.windows.net', 'login.live.com' ];
+    foreach ( $login_hosts as $needle ) {
+        if ( $host === $needle || str_ends_with( $host, '.' . $needle ) ) {
+            return true;
+        }
+    }
+
+    return str_ends_with( $host, 'microsoftonline.com' );
 }
 
 function agdev_lp_maybe_proxy( mixed $args ): void {
@@ -597,18 +641,30 @@ function agdev_lp_maybe_proxy( mixed $args ): void {
         return;
     }
 
-    if ( 'html' === agdev_lp_probe_content_type( $target ) ) {
+    $probe = agdev_lp_probe( $target );
+
+    // Upstream bounced us to a sign-in page: the file is not anonymously accessible,
+    // so fall back to a normal redirect and let the visitor's authenticated browser
+    // session handle it instead of streaming the login page.
+    if ( agdev_lp_is_auth_redirect( $probe['final_url'] ) ) {
         return;
     }
 
+    // Render HTML responses inline in the browser, regardless of target host; serve
+    // everything else with its natural disposition (typically a download).
+    $inline            = ( 'html' === $probe['type'] );
     $acceleration_mode = agdev_lp_acceleration_mode();
 
-    if ( 'apache' === $acceleration_mode && agdev_lp_try_apache_redirect( $target ) ) {
+    // Inline rendering relies on the cURL path so we can override Content-Disposition;
+    // skip server-side acceleration in that case.
+    if ( ! $inline && 'apache' === $acceleration_mode && agdev_lp_try_apache_redirect( $target ) ) {
         agdev_lp_log_click( $keyword );
         exit;
     }
 
-    if ( agdev_lp_stream( $target, $acceleration_mode ) ) {
+    $stream_mode = $inline ? 'curl' : $acceleration_mode;
+
+    if ( agdev_lp_stream( $target, $stream_mode, $inline ) ) {
         agdev_lp_log_click( $keyword );
         exit;
     }

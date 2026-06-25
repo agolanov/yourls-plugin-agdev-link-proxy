@@ -8,7 +8,9 @@ When a short URL is clicked, the plugin can:
 
 - stream file content instead of redirecting to the final file URL;
 - offload file traffic to an external proxy server;
-- redirect HTML pages normally (no HTML proxying);
+- render HTML responses inline at the short URL (any allowed host);
+- redirect to the original URL when the upstream requires a sign-in (file not
+  anonymously accessible);
 - restrict proxying to an allowlist of target hosts.
 
 This helps when you need controlled download behavior, more privacy for destination URLs, or traffic offloading from your main YOURLS server.
@@ -63,8 +65,11 @@ Result: YOURLS redirects clicks to your proxy endpoint (`/_lp/<keyword>`), and t
 2. If `External Proxy` is configured, YOURLS builds a signed proxy URL and sends a `302` to proxy host.
 3. If external proxy is not configured:
    - plugin validates host against your allowlist;
-   - detects HTML responses and keeps normal redirect behavior;
-   - for files, streams content locally (with optional acceleration).
+   - if the upstream bounces to a Microsoft sign-in page (file not anonymously
+     accessible), keeps normal redirect behavior;
+   - if the upstream responds with HTML, renders it inline
+     (`Content-Disposition: inline`) at the short URL;
+   - for other files, streams content locally (with optional acceleration).
 
 ### External Proxy Script Flow
 
